@@ -41,7 +41,6 @@
 
 #include "dsSmartInterfaceHandler.h"
 #include "dsPluginModeNoOp.h"
-#include "dsclientlogger.h"
 
 #ifndef MODULE_NAME
 #define MODULE_NAME DSSmartInterfaceHandler
@@ -60,6 +59,7 @@
 #include <cerrno>
 #include <chrono>
 #include <climits>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -74,22 +74,23 @@
 
 MODULE_NAME_DECLARATION(dsSmartInterfaceHandler)
 
-// Logging. Every line carries the module tag, the thread id and the function, e.g.
-//   [DSSmartInterface][1234] Connect: COM-RPC channel opened ...
+// Logging. Writes straight to stderr (no dsclientlogger / rdk_logger indirection), in the same
+// shape ds_log() uses (see dslogger.cpp): module tag, thread id, level, file:line and function, e.g.
+//   [DSSmartInterface][1234] INFO [dsSmartInterfaceHandler.cpp:600] Connect: COM-RPC channel opened ...
 // INFO  : lifecycle, connection and plugin activation changes, handle (re)resolution
 // WARN  : recoverable problems (Thunder / plugin not reachable yet, slow calls, retries)
 // ERROR : failed calls and unexpected conditions
 // TRACE : one line per COM-RPC call, only when the DS_SMART_INTERFACE_TRACE environment
 //         variable is set (these calls can be frequent, e.g. per decrypt in Widevine)
-#define SI_LOG(LEVEL, fmt, ...) LEVEL("[DSSmartInterface][%d] %s: " fmt "\n", currentThreadId(), __func__, ##__VA_ARGS__)
-#define SI_INFO(fmt, ...) SI_LOG(INT_INFO, fmt, ##__VA_ARGS__)
-#define SI_WARN(fmt, ...) SI_LOG(INT_WARN, fmt, ##__VA_ARGS__)
-#define SI_ERROR(fmt, ...) SI_LOG(INT_ERROR, fmt, ##__VA_ARGS__)
-#define SI_TRACE(fmt, ...)                       \
-    do {                                         \
-        if (traceEnabled()) {                    \
-            SI_LOG(INT_INFO, "TRACE " fmt, ##__VA_ARGS__); \
-        }                                        \
+#define SI_LOG(LEVELNAME, fmt, ...) siLog(LEVELNAME, __FILE__, __LINE__, __func__, fmt, ##__VA_ARGS__)
+#define SI_INFO(fmt, ...) SI_LOG("INFO", fmt, ##__VA_ARGS__)
+#define SI_WARN(fmt, ...) SI_LOG("WARN", fmt, ##__VA_ARGS__)
+#define SI_ERROR(fmt, ...) SI_LOG("ERROR", fmt, ##__VA_ARGS__)
+#define SI_TRACE(fmt, ...)                 \
+    do {                                   \
+        if (traceEnabled()) {              \
+            SI_LOG("TRACE", fmt, ##__VA_ARGS__); \
+        }                                  \
     } while (0)
 
 using namespace WPEFramework;
@@ -169,6 +170,26 @@ static_assert(static_cast<int>(dsVIDEO_FRAMERATE_240) == static_cast<int>(Displa
 int currentThreadId()
 {
     return static_cast<int>(syscall(SYS_gettid));
+}
+
+// Strips the directory part of __FILE__, matching ds_log()'s fileName() helper (dslogger.h).
+const char* siBaseName(const char* path)
+{
+    const char* slash = strrchr(path, '/');
+    return slash ? slash + 1 : path;
+}
+
+// Formats and writes directly to stderr, matching ds_log()'s own fallback output (dslogger.cpp)
+// rather than going through dsclientlogger / rdk_logger.
+void siLog(const char* level, const char* file, int line, const char* func, const char* fmt, ...)
+{
+    char formatted[1024] = {0};
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(formatted, sizeof(formatted), fmt, args);
+    va_end(args);
+    fprintf(stderr, "[DSSmartInterface][%d] %s [%s:%d] %s: %s\n", currentThreadId(), level, siBaseName(file), line, func, formatted);
+    fflush(stderr);
 }
 
 bool traceEnabled()
