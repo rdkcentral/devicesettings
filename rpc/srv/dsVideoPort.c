@@ -47,6 +47,7 @@
 #include "libIBus.h"
 #include "dsRpc.h"
 #include "dsMgr.h"
+#include "dsPluginOwnership.h"
 #include <iostream>
 #include <string.h>
 #include "hostPersistence.hpp"
@@ -160,6 +161,10 @@ void VideoConfigInit()
 
 IARM_Result_t dsVideoPortMgr_init()
 {
+   if (dsMgrPluginEnabled) {
+       INT_INFO("[%s]: DeviceSettings plugin owns the DS HAL, skipping video port HAL init\r\n", __FUNCTION__);
+       return IARM_RESULT_SUCCESS;
+   }
    IARM_BUS_Lock(lock);
 
    std::string _Resolution(DEFAULT_RESOLUTION);
@@ -271,6 +276,9 @@ IARM_Result_t dsVideoPortMgr_term()
 
 IARM_Result_t _dsVideoPortInit(void *arg)
 {
+    if (dsMgrPluginEnabled) {
+        return IARM_RESULT_SUCCESS;
+    }
     IARM_BUS_Lock(lock);
     bool isConnected = false;
     if (!m_isInitialized) {
@@ -974,7 +982,7 @@ IARM_Result_t _dsSetResolution(void *arg)
 			IARM_BUS_Unlock(lock);
 			return IARM_RESULT_SUCCESS;
 		}
-		/*!< Resolution Pre Change Event  - IARM_BUS_DSMGR_EVENT_RES_POSTCHANGE */
+		/*!< Resolution Pre Change Event  - IARM_BUS_DSMGR_EVENT_RES_PRECHANGE */
 		_dsVideoPortPreResolutionCall(&param->resolution);
 
 		/*!< Set Platform Resolution  */
@@ -1306,6 +1314,9 @@ void resetColorDepthOnHdmiReset(intptr_t handle)
 IARM_Result_t _dsVideoPortTerm(void *arg)
 {
     _DEBUG_ENTER();
+    if (dsMgrPluginEnabled) {
+        return IARM_RESULT_SUCCESS;
+    }
     IARM_BUS_Lock(lock);
 
     m_isPlatInitialized--;
@@ -1347,6 +1358,8 @@ static int  _dsSendVideoPortPostResolutionCall(dsVideoPortResolution_t *resoluti
 	{
 		ret = dsERR_INVALID_PARAM;
 	}
+
+	INT_INFO("Entering ...");
 
 	if (ret == dsERR_NONE){
 		  IARM_Bus_DSMgr_EventData_t eventData;
@@ -1392,9 +1405,12 @@ static int  _dsSendVideoPortPostResolutionCall(dsVideoPortResolution_t *resoluti
 			}
 			eventData.data.resn.width = param.width;
 			eventData.data.resn.height = param.height;
+			INT_INFO("ResolutionPostChange: pixelRes[%u]", resolution->pixelResolution);
 			IARM_BusDaemon_ResolutionPostchange(param);
+			INT_INFO("IARM_BusDaemon_ResolutionPostchange completed");
 			IARM_Bus_BroadcastEvent(IARM_BUS_DSMGR_NAME,(IARM_EventId_t)IARM_BUS_DSMGR_EVENT_RES_POSTCHANGE,(void *)&eventData, sizeof(eventData));
 		}
+	INT_INFO("Exiting ret[%d]...",ret);
 	return ret;
 }
 static int  _dsVideoPortPreResolutionCall(dsVideoPortResolution_t *resolution)
@@ -1405,8 +1421,10 @@ static int  _dsVideoPortPreResolutionCall(dsVideoPortResolution_t *resolution)
 		ret = dsERR_INVALID_PARAM;
 	}
 
+	INT_INFO("Entering ...");
+
 	if (ret == dsERR_NONE){
-		        IARM_Bus_DSMgr_EventData_t eventData;
+			IARM_Bus_DSMgr_EventData_t eventData;
 			IARM_Bus_CommonAPI_ResChange_Param_t param;
 
 			switch(resolution->pixelResolution) {
@@ -1449,9 +1467,12 @@ static int  _dsVideoPortPreResolutionCall(dsVideoPortResolution_t *resolution)
 			}
 			eventData.data.resn.width = param.width;
 			eventData.data.resn.height = param.height;
+			INT_INFO("ResolutionPostChange: pixelRes[%u]", resolution->pixelResolution);
 			IARM_BusDaemon_ResolutionPrechange(param);
+			INT_INFO("IARM_BusDaemon_ResolutionPrechange completed");
 			IARM_Bus_BroadcastEvent(IARM_BUS_DSMGR_NAME,(IARM_EventId_t)IARM_BUS_DSMGR_EVENT_RES_PRECHANGE,(void *)&eventData, sizeof(eventData));
 		}
+	INT_INFO("Exiting ret[%d]...",ret);
 	return ret;
 }
 
