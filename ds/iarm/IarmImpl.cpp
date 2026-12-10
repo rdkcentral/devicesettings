@@ -971,8 +971,16 @@ dsError_t IarmImpl::UnRegister(IHdmiInEvents* listener)
 // Dispatcher for IHdmiInEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
-    Dispatch(s_hdmiInListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IHdmiInEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
+        listeners_copy.assign(s_hdmiInListeners.begin(), s_hdmiInListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IVideoDeviceEvents* listener, const std::string& clientName)
@@ -988,8 +996,16 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 // Dispatcher for IARMGroupVideoDevice
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
-    Dispatch(s_videoDeviceListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IVideoDeviceEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
+        listeners_copy.assign(s_videoDeviceListeners.begin(), s_videoDeviceListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IVideoOutputPortEvents* listener, const std::string& clientName)
@@ -1005,8 +1021,16 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 // Dispatcher for IVideoOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
-    Dispatch(s_videoOutputPortListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IVideoOutputPortEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
+        listeners_copy.assign(s_videoOutputPortListeners.begin(), s_videoOutputPortListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IAudioOutputPortEvents* listener, const std::string& clientName)
@@ -1022,8 +1046,16 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 // Dispatcher for IAudioOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
-    Dispatch(s_audioOutputPortListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IAudioOutputPortEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
+        listeners_copy.assign(s_audioOutputPortListeners.begin(), s_audioOutputPortListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(ICompositeInEvents* listener, const std::string& clientName)
@@ -1039,8 +1071,16 @@ dsError_t IarmImpl::UnRegister(ICompositeInEvents* listener)
 // Dispatcher for IARMGroupComposite
 /* static */ void IarmImpl::Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
-    Dispatch(s_compositeListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<ICompositeInEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
+        listeners_copy.assign(s_compositeListeners.begin(), s_compositeListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IDisplayEvents* listener, const std::string& clientName)
@@ -1056,8 +1096,16 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 // Dispatcher for IARMGroupDisplay
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
-    Dispatch(s_displayListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IDisplayEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
+        listeners_copy.assign(s_displayListeners.begin(), s_displayListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IDisplayDeviceEvents* listener, const std::string& clientName)
@@ -1073,8 +1121,16 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Dispatcher for IDisplayDeviceEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
-    std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
-    Dispatch(s_displayDeviceListeners, std::move(fn));
+    // Copy listeners while holding lock to ensure consistent snapshot
+    std::vector<std::pair<IDisplayDeviceEvents*, std::string>> listeners_copy;
+    {
+        std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
+        listeners_copy.assign(s_displayDeviceListeners.begin(), s_displayDeviceListeners.end());
+    }  // Lock released here
+    
+    // Invoke callbacks WITHOUT holding the listener list lock
+    // This prevents deadlocks if callbacks need to interact with other systems
+    Dispatch(listeners_copy, std::move(fn));
 }
 
 } // namespace device
