@@ -72,7 +72,7 @@ IARM_Result_t _dsSetAllmEnabled(void *arg);
 IARM_Result_t _dsSetAVIContentType(void *arg);
 IARM_Result_t _dsSetAVIScanInformation(void *arg);
 IARM_Result_t _dsDisplayTerm(void *arg);
-void _dsDisplayEventCallback(intptr_t handle, dsDisplayEvent_t event, void *eventData);
+void _dsDisplayEventCallback(int handle, dsDisplayEvent_t event, void *eventData);
 static void  filterEDIDResolution(intptr_t Shandle, dsDisplayEDID_t *edid);
 static void  dumpEDIDInformation( dsDisplayEDID_t *edid);
 static dsVideoPortType_t _GetDisplayPortType(intptr_t handle);
@@ -508,7 +508,7 @@ IARM_Result_t _dsDisplayTerm(void *arg)
 
 
 /*HDMI Call back */
-void _dsDisplayEventCallback(intptr_t handle, dsDisplayEvent_t event, void *eventData)
+void _dsDisplayEventCallback(int handle, dsDisplayEvent_t event, void *eventData)
 {
     IARM_Bus_DSMgr_EventData_t _eventData = {0};
     IARM_Bus_DSMgr_EventId_t _eventId;
