@@ -972,7 +972,7 @@ dsError_t IarmImpl::UnRegister(IHdmiInEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IHdmiInEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IHdmiInEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
         listeners_copy.assign(s_hdmiInListeners.begin(), s_hdmiInListeners.end());
@@ -997,7 +997,7 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IVideoDeviceEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IVideoDeviceEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
         listeners_copy.assign(s_videoDeviceListeners.begin(), s_videoDeviceListeners.end());
@@ -1022,7 +1022,7 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IVideoOutputPortEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IVideoOutputPortEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
         listeners_copy.assign(s_videoOutputPortListeners.begin(), s_videoOutputPortListeners.end());
@@ -1047,7 +1047,7 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IAudioOutputPortEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IAudioOutputPortEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
         listeners_copy.assign(s_audioOutputPortListeners.begin(), s_audioOutputPortListeners.end());
@@ -1072,7 +1072,7 @@ dsError_t IarmImpl::UnRegister(ICompositeInEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<ICompositeInEvents*, std::string>> listeners_copy;
+    std::list<std::pair<ICompositeInEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
         listeners_copy.assign(s_compositeListeners.begin(), s_compositeListeners.end());
@@ -1097,7 +1097,7 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IDisplayEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IDisplayEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
         listeners_copy.assign(s_displayListeners.begin(), s_displayListeners.end());
@@ -1122,7 +1122,7 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
     // Copy listeners while holding lock to ensure consistent snapshot
-    std::vector<std::pair<IDisplayDeviceEvents*, std::string>> listeners_copy;
+    std::list<std::pair<IDisplayDeviceEvents*, std::string>> listeners_copy;
     {
         std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
         listeners_copy.assign(s_displayDeviceListeners.begin(), s_displayDeviceListeners.end());
