@@ -19,6 +19,7 @@
 #pragma once
 
 #include <algorithm>
+#include <condition_variable>
 #include <functional>
 #include <list>
 #include <mutex>
@@ -262,6 +263,25 @@ private:
     template <typename T, typename F>
     static void Dispatch(const std::list<std::pair<T*, std::string>>& listeners, F&& fn);
 
+    // Per-component init completion tracking
+    static std::mutex s_init_mutex;
+    
+    // Video Port init (used by IVideoOutputPortEvents - HDCP handler)
+    static std::condition_variable s_videoPortInitComplete;
+    static bool s_videoPortInitialized;
+    
+    // Audio Port init (used by IAudioOutputPortEvents)
+    static std::condition_variable s_audioPortInitComplete;
+    static bool s_audioPortInitialized;
+    
+    // Video Device init (used by IVideoDeviceEvents)
+    static std::condition_variable s_videoDeviceInitComplete;
+    static bool s_videoDeviceInitialized;
+    
+    // Display init (used by IDisplayDeviceEvents and IDisplayEvents)
+    static std::condition_variable s_displayInitComplete;
+    static bool s_displayInitialized;
+
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn);
@@ -269,6 +289,16 @@ private:
     static void Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
+
+    static void WaitForVideoPortInit();
+    static void WaitForAudioPortInit();
+    static void WaitForVideoDeviceInit();
+    static void WaitForDisplayInit();
+    
+    static void SignalVideoPortInitComplete();
+    static void SignalAudioPortInitComplete();
+    static void SignalVideoDeviceInitComplete();
+    static void SignalDisplayInitComplete();
 
     // Dispatch is private, so all IARMGroup implementations will need to be friends
     friend class IARMGroupHdmiIn;
