@@ -47,6 +47,7 @@
 #include <dlfcn.h>
 #include "dsHALConfig.h"
 #include "frontPanelConfig.hpp"
+#include "iarm/IarmImpl.hpp"
 
 /**
  * @file manager.cpp
@@ -286,15 +287,19 @@ void Manager::Initialize()
 
             err = initializeFunctionWithRetry("dsDisplayInit", dsDisplayInit);
             CHECK_RET_VAL(err);
+            IarmImpl::SignalDisplayInitComplete();
             
             err = initializeFunctionWithRetry("dsAudioPortInit", dsAudioPortInit);
             CHECK_RET_VAL(err);
+            IarmImpl::SignalAudioPortInitComplete();
             
             err = initializeFunctionWithRetry("dsVideoPortInit", dsVideoPortInit);
             CHECK_RET_VAL(err);
+            IarmImpl::SignalVideoPortInitComplete();
             
             err = initializeFunctionWithRetry("dsVideoDeviceInit", dsVideoDeviceInit);
             CHECK_RET_VAL(err);
+            IarmImpl::SignalVideoDeviceInitComplete();
             
             loadDeviceCapabilities(device::DEVICE_CAPABILITY_VIDEO_PORT |
                                     device::DEVICE_CAPABILITY_AUDIO_PORT |
@@ -304,6 +309,12 @@ void Manager::Initialize()
     }
     catch(const Exception &e) {
         cout << "Caught exception during Initialization" << e.what() << endl;
+        // Signal failure for any components that haven't been signaled yet
+        // This unblocks any event dispatchers waiting for init to complete
+        IarmImpl::SignalDisplayInitFailed();
+        IarmImpl::SignalAudioPortInitFailed();
+        IarmImpl::SignalVideoPortInitFailed();
+        IarmImpl::SignalVideoDeviceInitFailed();
 		std::lock_guard<std::mutex> lock(gManagerInitMutex);
         IsInitialized--;
         throw e;

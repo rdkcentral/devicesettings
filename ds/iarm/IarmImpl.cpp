@@ -926,6 +926,25 @@ IarmImpl::CallbackList<ICompositeInEvents*, IARMGroupComposite> IarmImpl::s_comp
 IarmImpl::CallbackList<IDisplayEvents*, IARMGroupDisplay> IarmImpl::s_displayListeners;
 IarmImpl::CallbackList<IDisplayDeviceEvents*, IARMGroupDisplayDevice> IarmImpl::s_displayDeviceListeners;
 
+// Per-component init completion tracking
+std::mutex IarmImpl::s_init_mutex;
+
+std::condition_variable IarmImpl::s_videoPortInitComplete;
+bool IarmImpl::s_videoPortInitialized = false;
+bool IarmImpl::s_videoPortInitFailed = false;
+
+std::condition_variable IarmImpl::s_audioPortInitComplete;
+bool IarmImpl::s_audioPortInitialized = false;
+bool IarmImpl::s_audioPortInitFailed = false;
+
+std::condition_variable IarmImpl::s_videoDeviceInitComplete;
+bool IarmImpl::s_videoDeviceInitialized = false;
+bool IarmImpl::s_videoDeviceInitFailed = false;
+
+std::condition_variable IarmImpl::s_displayInitComplete;
+bool IarmImpl::s_displayInitialized = false;
+bool IarmImpl::s_displayInitFailed = false;
+
 IarmImpl::~IarmImpl()
 {
     s_hdmiInListeners.Release();
@@ -971,16 +990,8 @@ dsError_t IarmImpl::UnRegister(IHdmiInEvents* listener)
 // Dispatcher for IHdmiInEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IHdmiInEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
-        listeners_copy.assign(s_hdmiInListeners.begin(), s_hdmiInListeners.end());
-    }  // Lock released here
-    
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
+    Dispatch(s_hdmiInListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IVideoDeviceEvents* listener, const std::string& clientName)
@@ -996,16 +1007,10 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 // Dispatcher for IARMGroupVideoDevice
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IVideoDeviceEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
-        listeners_copy.assign(s_videoDeviceListeners.begin(), s_videoDeviceListeners.end());
-    }  // Lock released here
+    WaitForVideoDeviceInit();
     
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
+    Dispatch(s_videoDeviceListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IVideoOutputPortEvents* listener, const std::string& clientName)
@@ -1021,16 +1026,10 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 // Dispatcher for IVideoOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IVideoOutputPortEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
-        listeners_copy.assign(s_videoOutputPortListeners.begin(), s_videoOutputPortListeners.end());
-    }  // Lock released here
+    WaitForVideoPortInit();
     
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
+    Dispatch(s_videoOutputPortListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IAudioOutputPortEvents* listener, const std::string& clientName)
@@ -1046,16 +1045,10 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 // Dispatcher for IAudioOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IAudioOutputPortEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
-        listeners_copy.assign(s_audioOutputPortListeners.begin(), s_audioOutputPortListeners.end());
-    }  // Lock released here
+    WaitForAudioPortInit();
     
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
+    Dispatch(s_audioOutputPortListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(ICompositeInEvents* listener, const std::string& clientName)
@@ -1071,16 +1064,8 @@ dsError_t IarmImpl::UnRegister(ICompositeInEvents* listener)
 // Dispatcher for IARMGroupComposite
 /* static */ void IarmImpl::Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<ICompositeInEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
-        listeners_copy.assign(s_compositeListeners.begin(), s_compositeListeners.end());
-    }  // Lock released here
-    
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
+    Dispatch(s_compositeListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IDisplayEvents* listener, const std::string& clientName)
@@ -1096,16 +1081,10 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 // Dispatcher for IARMGroupDisplay
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IDisplayEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
-        listeners_copy.assign(s_displayListeners.begin(), s_displayListeners.end());
-    }  // Lock released here
+    WaitForDisplayInit();
     
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
+    Dispatch(s_displayListeners, std::move(fn));
 }
 
 dsError_t IarmImpl::Register(IDisplayDeviceEvents* listener, const std::string& clientName)
@@ -1121,16 +1100,153 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Dispatcher for IDisplayDeviceEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
-    // Copy listeners while holding lock to ensure consistent snapshot
-    std::list<std::pair<IDisplayDeviceEvents*, std::string>> listeners_copy;
-    {
-        std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
-        listeners_copy.assign(s_displayDeviceListeners.begin(), s_displayDeviceListeners.end());
-    }  // Lock released here
+    WaitForDisplayInit();
     
-    // Invoke callbacks WITHOUT holding the listener list lock
-    // This prevents deadlocks if callbacks need to interact with other systems
-    Dispatch(listeners_copy, std::move(fn));
+    std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
+    Dispatch(s_displayDeviceListeners, std::move(fn));
+}
+
+// Wait methods - each dispatcher waits for its specific component init
+// Returns immediately if init succeeded, failed, or is cancelled
+
+void IarmImpl::WaitForVideoPortInit()
+{
+    std::unique_lock<std::mutex> lock(s_init_mutex);
+    if (!s_videoPortInitialized && !s_videoPortInitFailed) {
+        INT_INFO("VideoPort dispatcher waiting for dsVideoPortInit() to complete...");
+        s_videoPortInitComplete.wait(lock, []() { return s_videoPortInitialized || s_videoPortInitFailed; });
+        if (s_videoPortInitialized) {
+            INT_INFO("VideoPort dispatcher resumed after dsVideoPortInit() completed");
+        } else {
+            INT_INFO("VideoPort dispatcher resumed - init failed, skipping callbacks");
+        }
+    }
+}
+
+void IarmImpl::WaitForAudioPortInit()
+{
+    std::unique_lock<std::mutex> lock(s_init_mutex);
+    if (!s_audioPortInitialized && !s_audioPortInitFailed) {
+        INT_INFO("AudioPort dispatcher waiting for dsAudioPortInit() to complete...");
+        s_audioPortInitComplete.wait(lock, []() { return s_audioPortInitialized || s_audioPortInitFailed; });
+        if (s_audioPortInitialized) {
+            INT_INFO("AudioPort dispatcher resumed after dsAudioPortInit() completed");
+        } else {
+            INT_INFO("AudioPort dispatcher resumed - init failed, skipping callbacks");
+        }
+    }
+}
+
+void IarmImpl::WaitForVideoDeviceInit()
+{
+    std::unique_lock<std::mutex> lock(s_init_mutex);
+    if (!s_videoDeviceInitialized && !s_videoDeviceInitFailed) {
+        INT_INFO("VideoDevice dispatcher waiting for dsVideoDeviceInit() to complete...");
+        s_videoDeviceInitComplete.wait(lock, []() { return s_videoDeviceInitialized || s_videoDeviceInitFailed; });
+        if (s_videoDeviceInitialized) {
+            INT_INFO("VideoDevice dispatcher resumed after dsVideoDeviceInit() completed");
+        } else {
+            INT_INFO("VideoDevice dispatcher resumed - init failed, skipping callbacks");
+        }
+    }
+}
+
+void IarmImpl::WaitForDisplayInit()
+{
+    std::unique_lock<std::mutex> lock(s_init_mutex);
+    if (!s_displayInitialized && !s_displayInitFailed) {
+        INT_INFO("Display dispatcher waiting for dsDisplayInit() to complete...");
+        s_displayInitComplete.wait(lock, []() { return s_displayInitialized || s_displayInitFailed; });
+        if (s_displayInitialized) {
+            INT_INFO("Display dispatcher resumed after dsDisplayInit() completed");
+        } else {
+            INT_INFO("Display dispatcher resumed - init failed, skipping callbacks");
+        }
+    }
+}
+
+// Signal methods - called after each component init completes
+
+void IarmImpl::SignalVideoPortInitComplete()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_videoPortInitialized = true;
+        INT_INFO("dsVideoPortInit() completed, signaling VideoPort dispatcher");
+    }
+    s_videoPortInitComplete.notify_all();
+}
+
+void IarmImpl::SignalAudioPortInitComplete()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_audioPortInitialized = true;
+        INT_INFO("dsAudioPortInit() completed, signaling AudioPort dispatcher");
+    }
+    s_audioPortInitComplete.notify_all();
+}
+
+void IarmImpl::SignalVideoDeviceInitComplete()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_videoDeviceInitialized = true;
+        INT_INFO("dsVideoDeviceInit() completed, signaling VideoDevice dispatcher");
+    }
+    s_videoDeviceInitComplete.notify_all();
+}
+
+void IarmImpl::SignalDisplayInitComplete()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_displayInitialized = true;
+        INT_INFO("dsDisplayInit() completed, signaling Display dispatcher");
+    }
+    s_displayInitComplete.notify_all();
+}
+
+// Failure signal methods - called when init fails to unblock waiters
+
+void IarmImpl::SignalVideoPortInitFailed()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_videoPortInitFailed = true;
+        INT_INFO("dsVideoPortInit() failed, unblocking VideoPort dispatcher");
+    }
+    s_videoPortInitComplete.notify_all();
+}
+
+void IarmImpl::SignalAudioPortInitFailed()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_audioPortInitFailed = true;
+        INT_INFO("dsAudioPortInit() failed, unblocking AudioPort dispatcher");
+    }
+    s_audioPortInitComplete.notify_all();
+}
+
+void IarmImpl::SignalVideoDeviceInitFailed()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_videoDeviceInitFailed = true;
+        INT_INFO("dsVideoDeviceInit() failed, unblocking VideoDevice dispatcher");
+    }
+    s_videoDeviceInitComplete.notify_all();
+}
+
+void IarmImpl::SignalDisplayInitFailed()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_displayInitFailed = true;
+        INT_INFO("dsDisplayInit() failed, unblocking Display dispatcher");
+    }
+    s_displayInitComplete.notify_all();
 }
 
 } // namespace device
