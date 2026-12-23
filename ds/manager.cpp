@@ -326,9 +326,22 @@ void Manager::Initialize()
 void Manager::load()
 {
     INT_INFO("Enter function");
-	loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT | 
-                            device::DEVICE_CAPABILITY_AUDIO_PORT |
-                            device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+    try {
+        loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT |
+                                device::DEVICE_CAPABILITY_AUDIO_PORT |
+                                device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+        IarmImpl::SignalDisplayInitResult(true);
+        IarmImpl::SignalAudioPortInitResult(true);
+        IarmImpl::SignalVideoPortInitResult(true);
+        IarmImpl::SignalVideoDeviceInitResult(true);
+    }
+    catch (const Exception&) {
+        IarmImpl::SignalDisplayInitResult(false);
+        IarmImpl::SignalAudioPortInitResult(false);
+        IarmImpl::SignalVideoPortInitResult(false);
+        IarmImpl::SignalVideoDeviceInitResult(false);
+        throw;
+    }
     INT_INFO("Exit function");
 }
 
