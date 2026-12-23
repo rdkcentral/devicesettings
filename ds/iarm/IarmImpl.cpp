@@ -926,24 +926,11 @@ IarmImpl::CallbackList<ICompositeInEvents*, IARMGroupComposite> IarmImpl::s_comp
 IarmImpl::CallbackList<IDisplayEvents*, IARMGroupDisplay> IarmImpl::s_displayListeners;
 IarmImpl::CallbackList<IDisplayDeviceEvents*, IARMGroupDisplayDevice> IarmImpl::s_displayDeviceListeners;
 
-// Per-component init completion tracking
+// Manager initialization readiness shared by all IARM event dispatchers.
 std::mutex IarmImpl::s_init_mutex;
-
-std::condition_variable IarmImpl::s_videoPortInitComplete;
-bool IarmImpl::s_videoPortInitialized = false;
-bool IarmImpl::s_videoPortInitFailed = false;
-
-std::condition_variable IarmImpl::s_audioPortInitComplete;
-bool IarmImpl::s_audioPortInitialized = false;
-bool IarmImpl::s_audioPortInitFailed = false;
-
-std::condition_variable IarmImpl::s_videoDeviceInitComplete;
-bool IarmImpl::s_videoDeviceInitialized = false;
-bool IarmImpl::s_videoDeviceInitFailed = false;
-
-std::condition_variable IarmImpl::s_displayInitComplete;
-bool IarmImpl::s_displayInitialized = false;
-bool IarmImpl::s_displayInitFailed = false;
+std::condition_variable IarmImpl::s_managerInitComplete;
+bool IarmImpl::s_managerInitCompleted = false;
+bool IarmImpl::s_managerInitialized = false;
 
 IarmImpl::~IarmImpl()
 {
@@ -990,6 +977,10 @@ dsError_t IarmImpl::UnRegister(IHdmiInEvents* listener)
 // Dispatcher for IHdmiInEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn)
 {
+    if (!WaitForManagerInit()) {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
     Dispatch(s_hdmiInListeners, std::move(fn));
 }
@@ -1007,7 +998,7 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 // Dispatcher for IARMGroupVideoDevice
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
-    if (!WaitForVideoDeviceInit()) {
+    if (!WaitForManagerInit()) {
         return;
     }
     
@@ -1028,7 +1019,7 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 // Dispatcher for IVideoOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
-    if (!WaitForVideoPortInit()) {
+    if (!WaitForManagerInit()) {
         return;
     }
     
@@ -1049,7 +1040,7 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 // Dispatcher for IAudioOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
-    if (!WaitForAudioPortInit()) {
+    if (!WaitForManagerInit()) {
         return;
     }
     
@@ -1070,6 +1061,10 @@ dsError_t IarmImpl::UnRegister(ICompositeInEvents* listener)
 // Dispatcher for IARMGroupComposite
 /* static */ void IarmImpl::Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn)
 {
+    if (!WaitForManagerInit()) {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
     Dispatch(s_compositeListeners, std::move(fn));
 }
@@ -1087,7 +1082,7 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 // Dispatcher for IARMGroupDisplay
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
-    if (!WaitForDisplayInit()) {
+    if (!WaitForManagerInit()) {
         return;
     }
     
@@ -1108,7 +1103,7 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Dispatcher for IDisplayDeviceEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
-    if (!WaitForDisplayInit()) {
+    if (!WaitForManagerInit()) {
         return;
     }
     
@@ -1116,131 +1111,38 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
     Dispatch(s_displayDeviceListeners, std::move(fn));
 }
 
-// Wait methods - each dispatcher waits for its specific component init
-// Returns immediately if init succeeded, failed, or is cancelled
-
-bool IarmImpl::WaitForVideoPortInit()
+bool IarmImpl::WaitForManagerInit()
 {
     std::unique_lock<std::mutex> lock(s_init_mutex);
-    if (!s_videoPortInitialized && !s_videoPortInitFailed) {
-        INT_INFO("VideoPort dispatcher waiting for dsVideoPortInit() to complete...");
-        s_videoPortInitComplete.wait(lock, []() { return s_videoPortInitialized || s_videoPortInitFailed; });
-        if (s_videoPortInitialized) {
-            INT_INFO("VideoPort dispatcher resumed after dsVideoPortInit() completed");
+    if (!s_managerInitCompleted) {
+        INT_INFO("IARM dispatcher waiting for Manager initialization to complete...");
+        s_managerInitComplete.wait(lock, []() { return s_managerInitCompleted; });
+        if (s_managerInitialized) {
+            INT_INFO("IARM dispatcher resumed after Manager initialization completed");
         } else {
-            INT_INFO("VideoPort dispatcher resumed - init failed, skipping callbacks");
+            INT_INFO("IARM dispatcher resumed - Manager initialization failed, skipping callbacks");
         }
     }
-    return s_videoPortInitialized;
+    return s_managerInitialized;
 }
 
-bool IarmImpl::WaitForAudioPortInit()
+void IarmImpl::ResetManagerInit()
 {
-    std::unique_lock<std::mutex> lock(s_init_mutex);
-    if (!s_audioPortInitialized && !s_audioPortInitFailed) {
-        INT_INFO("AudioPort dispatcher waiting for dsAudioPortInit() to complete...");
-        s_audioPortInitComplete.wait(lock, []() { return s_audioPortInitialized || s_audioPortInitFailed; });
-        if (s_audioPortInitialized) {
-            INT_INFO("AudioPort dispatcher resumed after dsAudioPortInit() completed");
-        } else {
-            INT_INFO("AudioPort dispatcher resumed - init failed, skipping callbacks");
-        }
-    }
-    return s_audioPortInitialized;
+    std::lock_guard<std::mutex> lock(s_init_mutex);
+    s_managerInitCompleted = false;
+    s_managerInitialized = false;
 }
 
-bool IarmImpl::WaitForVideoDeviceInit()
-{
-    std::unique_lock<std::mutex> lock(s_init_mutex);
-    if (!s_videoDeviceInitialized && !s_videoDeviceInitFailed) {
-        INT_INFO("VideoDevice dispatcher waiting for dsVideoDeviceInit() to complete...");
-        s_videoDeviceInitComplete.wait(lock, []() { return s_videoDeviceInitialized || s_videoDeviceInitFailed; });
-        if (s_videoDeviceInitialized) {
-            INT_INFO("VideoDevice dispatcher resumed after dsVideoDeviceInit() completed");
-        } else {
-            INT_INFO("VideoDevice dispatcher resumed - init failed, skipping callbacks");
-        }
-    }
-    return s_videoDeviceInitialized;
-}
-
-bool IarmImpl::WaitForDisplayInit()
-{
-    std::unique_lock<std::mutex> lock(s_init_mutex);
-    if (!s_displayInitialized && !s_displayInitFailed) {
-        INT_INFO("Display dispatcher waiting for dsDisplayInit() to complete...");
-        s_displayInitComplete.wait(lock, []() { return s_displayInitialized || s_displayInitFailed; });
-        if (s_displayInitialized) {
-            INT_INFO("Display dispatcher resumed after dsDisplayInit() completed");
-        } else {
-            INT_INFO("Display dispatcher resumed - init failed, skipping callbacks");
-        }
-    }
-    return s_displayInitialized;
-}
-
-void IarmImpl::SignalVideoPortInitResult(bool succeeded)
+void IarmImpl::SignalManagerInitResult(bool succeeded)
 {
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
-        if (succeeded) {
-            s_videoPortInitialized = true;
-            s_videoPortInitFailed = false;
-            INT_INFO("dsVideoPortInit() completed, signaling VideoPort dispatcher");
-        } else if (!s_videoPortInitialized) {
-            s_videoPortInitFailed = true;
-            INT_INFO("dsVideoPortInit() failed, unblocking VideoPort dispatcher");
-        }
+        s_managerInitCompleted = true;
+        s_managerInitialized = succeeded;
+        INT_INFO("Manager initialization %s, signaling IARM dispatchers",
+                 succeeded ? "completed" : "failed");
     }
-    s_videoPortInitComplete.notify_all();
-}
-
-void IarmImpl::SignalAudioPortInitResult(bool succeeded)
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        if (succeeded) {
-            s_audioPortInitialized = true;
-            s_audioPortInitFailed = false;
-            INT_INFO("dsAudioPortInit() completed, signaling AudioPort dispatcher");
-        } else if (!s_audioPortInitialized) {
-            s_audioPortInitFailed = true;
-            INT_INFO("dsAudioPortInit() failed, unblocking AudioPort dispatcher");
-        }
-    }
-    s_audioPortInitComplete.notify_all();
-}
-
-void IarmImpl::SignalVideoDeviceInitResult(bool succeeded)
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        if (succeeded) {
-            s_videoDeviceInitialized = true;
-            s_videoDeviceInitFailed = false;
-            INT_INFO("dsVideoDeviceInit() completed, signaling VideoDevice dispatcher");
-        } else if (!s_videoDeviceInitialized) {
-            s_videoDeviceInitFailed = true;
-            INT_INFO("dsVideoDeviceInit() failed, unblocking VideoDevice dispatcher");
-        }
-    }
-    s_videoDeviceInitComplete.notify_all();
-}
-
-void IarmImpl::SignalDisplayInitResult(bool succeeded)
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        if (succeeded) {
-            s_displayInitialized = true;
-            s_displayInitFailed = false;
-            INT_INFO("dsDisplayInit() completed, signaling Display dispatcher");
-        } else if (!s_displayInitialized) {
-            s_displayInitFailed = true;
-            INT_INFO("dsDisplayInit() failed, unblocking Display dispatcher");
-        }
-    }
-    s_displayInitComplete.notify_all();
+    s_managerInitComplete.notify_all();
 }
 
 } // namespace device

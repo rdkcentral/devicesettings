@@ -277,6 +277,7 @@ void Manager::Initialize()
         printf("Entering %s count %d with thread id %lu\n",__FUNCTION__,IsInitialized,pthread_self());
         if (IsInitialized == 0) {
             needInit = true;
+            IarmImpl::ResetManagerInit();
         }
         IsInitialized++;
 	}
@@ -287,34 +288,26 @@ void Manager::Initialize()
 
             err = initializeFunctionWithRetry("dsDisplayInit", dsDisplayInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalDisplayInitResult(true);
             
             err = initializeFunctionWithRetry("dsAudioPortInit", dsAudioPortInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalAudioPortInitResult(true);
             
             err = initializeFunctionWithRetry("dsVideoPortInit", dsVideoPortInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalVideoPortInitResult(true);
             
             err = initializeFunctionWithRetry("dsVideoDeviceInit", dsVideoDeviceInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalVideoDeviceInitResult(true);
             
             loadDeviceCapabilities(device::DEVICE_CAPABILITY_VIDEO_PORT |
                                     device::DEVICE_CAPABILITY_AUDIO_PORT |
                                     device::DEVICE_CAPABILITY_VIDEO_DEVICE |
                                     device::DEVICE_CAPABILITY_FRONT_PANEL);
+            IarmImpl::SignalManagerInitResult(true);
         }
     }
     catch(const Exception &e) {
         cout << "Caught exception during Initialization" << e.what() << endl;
-        // Signal failure for any components that haven't been signaled yet
-        // This unblocks any event dispatchers waiting for init to complete
-        IarmImpl::SignalDisplayInitResult(false);
-        IarmImpl::SignalAudioPortInitResult(false);
-        IarmImpl::SignalVideoPortInitResult(false);
-        IarmImpl::SignalVideoDeviceInitResult(false);
+        IarmImpl::SignalManagerInitResult(false);
 		std::lock_guard<std::mutex> lock(gManagerInitMutex);
         IsInitialized--;
         throw e;
@@ -326,20 +319,15 @@ void Manager::Initialize()
 void Manager::load()
 {
     INT_INFO("Enter function");
+    IarmImpl::ResetManagerInit();
     try {
         loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT |
                                 device::DEVICE_CAPABILITY_AUDIO_PORT |
                                 device::DEVICE_CAPABILITY_VIDEO_DEVICE);
-        IarmImpl::SignalDisplayInitResult(true);
-        IarmImpl::SignalAudioPortInitResult(true);
-        IarmImpl::SignalVideoPortInitResult(true);
-        IarmImpl::SignalVideoDeviceInitResult(true);
+        IarmImpl::SignalManagerInitResult(true);
     }
     catch (const Exception&) {
-        IarmImpl::SignalDisplayInitResult(false);
-        IarmImpl::SignalAudioPortInitResult(false);
-        IarmImpl::SignalVideoPortInitResult(false);
-        IarmImpl::SignalVideoDeviceInitResult(false);
+        IarmImpl::SignalManagerInitResult(false);
         throw;
     }
     INT_INFO("Exit function");
@@ -370,6 +358,7 @@ void Manager::DeInitialize()
         INT_INFO("Entering ... count %d with thread id %lu",IsInitialized,pthread_self());
         if(IsInitialized>0)IsInitialized--;
         if (0 == IsInitialized) {
+            IarmImpl::SignalManagerInitResult(false);
             VideoDeviceConfig::getInstance().release();
             VideoOutputPortConfig::getInstance().release();
             AudioOutputPortConfig::getInstance().release();

@@ -263,30 +263,11 @@ private:
     template <typename T, typename F>
     static void Dispatch(const std::list<std::pair<T*, std::string>>& listeners, F&& fn);
 
-    // Per-component init completion tracking
+    // Manager initialization readiness shared by all IARM event dispatchers.
     static std::mutex s_init_mutex;
-    
-    // Video Port init (used by IVideoOutputPortEvents - HDCP handler)
-    static std::condition_variable s_videoPortInitComplete;
-    static bool s_videoPortInitialized;
-    
-    // Audio Port init (used by IAudioOutputPortEvents)
-    static std::condition_variable s_audioPortInitComplete;
-    static bool s_audioPortInitialized;
-    static bool s_audioPortInitFailed;
-    
-    // Video Device init (used by IVideoDeviceEvents)
-    static std::condition_variable s_videoDeviceInitComplete;
-    static bool s_videoDeviceInitialized;
-    static bool s_videoDeviceInitFailed;
-    
-    // Display init (used by IDisplayDeviceEvents and IDisplayEvents)
-    static std::condition_variable s_displayInitComplete;
-    static bool s_displayInitialized;
-    static bool s_displayInitFailed;
-    
-    // Video Port init (used by IVideoOutputPortEvents - HDCP handler)
-    static bool s_videoPortInitFailed;
+    static std::condition_variable s_managerInitComplete;
+    static bool s_managerInitCompleted;
+    static bool s_managerInitialized;
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
@@ -296,15 +277,9 @@ private:
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
 
-    static bool WaitForVideoPortInit();
-    static bool WaitForAudioPortInit();
-    static bool WaitForVideoDeviceInit();
-    static bool WaitForDisplayInit();
-    
-    static void SignalVideoPortInitResult(bool succeeded);
-    static void SignalAudioPortInitResult(bool succeeded);
-    static void SignalVideoDeviceInitResult(bool succeeded);
-    static void SignalDisplayInitResult(bool succeeded);
+    static bool WaitForManagerInit();
+    static void ResetManagerInit();
+    static void SignalManagerInitResult(bool succeeded);
 
     // Dispatch is private, so all IARMGroup implementations will need to be friends
     friend class IARMGroupHdmiIn;
