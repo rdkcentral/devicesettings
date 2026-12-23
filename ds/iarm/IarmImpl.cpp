@@ -1007,7 +1007,9 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 // Dispatcher for IARMGroupVideoDevice
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
-    WaitForVideoDeviceInit();
+    if (!WaitForVideoDeviceInit()) {
+        return;
+    }
     
     std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
     Dispatch(s_videoDeviceListeners, std::move(fn));
@@ -1026,7 +1028,9 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 // Dispatcher for IVideoOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
-    WaitForVideoPortInit();
+    if (!WaitForVideoPortInit()) {
+        return;
+    }
     
     std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
     Dispatch(s_videoOutputPortListeners, std::move(fn));
@@ -1045,7 +1049,9 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 // Dispatcher for IAudioOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
-    WaitForAudioPortInit();
+    if (!WaitForAudioPortInit()) {
+        return;
+    }
     
     std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
     Dispatch(s_audioOutputPortListeners, std::move(fn));
@@ -1081,7 +1087,9 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 // Dispatcher for IARMGroupDisplay
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
-    WaitForDisplayInit();
+    if (!WaitForDisplayInit()) {
+        return;
+    }
     
     std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
     Dispatch(s_displayListeners, std::move(fn));
@@ -1100,7 +1108,9 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Dispatcher for IDisplayDeviceEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
-    WaitForDisplayInit();
+    if (!WaitForDisplayInit()) {
+        return;
+    }
     
     std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
     Dispatch(s_displayDeviceListeners, std::move(fn));
@@ -1109,7 +1119,7 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Wait methods - each dispatcher waits for its specific component init
 // Returns immediately if init succeeded, failed, or is cancelled
 
-void IarmImpl::WaitForVideoPortInit()
+bool IarmImpl::WaitForVideoPortInit()
 {
     std::unique_lock<std::mutex> lock(s_init_mutex);
     if (!s_videoPortInitialized && !s_videoPortInitFailed) {
@@ -1121,9 +1131,10 @@ void IarmImpl::WaitForVideoPortInit()
             INT_INFO("VideoPort dispatcher resumed - init failed, skipping callbacks");
         }
     }
+    return s_videoPortInitialized;
 }
 
-void IarmImpl::WaitForAudioPortInit()
+bool IarmImpl::WaitForAudioPortInit()
 {
     std::unique_lock<std::mutex> lock(s_init_mutex);
     if (!s_audioPortInitialized && !s_audioPortInitFailed) {
@@ -1135,9 +1146,10 @@ void IarmImpl::WaitForAudioPortInit()
             INT_INFO("AudioPort dispatcher resumed - init failed, skipping callbacks");
         }
     }
+    return s_audioPortInitialized;
 }
 
-void IarmImpl::WaitForVideoDeviceInit()
+bool IarmImpl::WaitForVideoDeviceInit()
 {
     std::unique_lock<std::mutex> lock(s_init_mutex);
     if (!s_videoDeviceInitialized && !s_videoDeviceInitFailed) {
@@ -1149,9 +1161,10 @@ void IarmImpl::WaitForVideoDeviceInit()
             INT_INFO("VideoDevice dispatcher resumed - init failed, skipping callbacks");
         }
     }
+    return s_videoDeviceInitialized;
 }
 
-void IarmImpl::WaitForDisplayInit()
+bool IarmImpl::WaitForDisplayInit()
 {
     std::unique_lock<std::mutex> lock(s_init_mutex);
     if (!s_displayInitialized && !s_displayInitFailed) {
@@ -1163,6 +1176,7 @@ void IarmImpl::WaitForDisplayInit()
             INT_INFO("Display dispatcher resumed - init failed, skipping callbacks");
         }
     }
+    return s_displayInitialized;
 }
 
 // Signal methods - called after each component init completes

@@ -296,10 +296,10 @@ private:
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
 
-    static void WaitForVideoPortInit();
-    static void WaitForAudioPortInit();
-    static void WaitForVideoDeviceInit();
-    static void WaitForDisplayInit();
+    static bool WaitForVideoPortInit();
+    static bool WaitForAudioPortInit();
+    static bool WaitForVideoDeviceInit();
+    static bool WaitForDisplayInit();
     
     static void SignalVideoPortInitComplete();
     static void SignalAudioPortInitComplete();
