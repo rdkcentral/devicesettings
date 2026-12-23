@@ -287,19 +287,19 @@ void Manager::Initialize()
 
             err = initializeFunctionWithRetry("dsDisplayInit", dsDisplayInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalDisplayInitComplete();
+            IarmImpl::SignalDisplayInitResult(true);
             
             err = initializeFunctionWithRetry("dsAudioPortInit", dsAudioPortInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalAudioPortInitComplete();
+            IarmImpl::SignalAudioPortInitResult(true);
             
             err = initializeFunctionWithRetry("dsVideoPortInit", dsVideoPortInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalVideoPortInitComplete();
+            IarmImpl::SignalVideoPortInitResult(true);
             
             err = initializeFunctionWithRetry("dsVideoDeviceInit", dsVideoDeviceInit);
             CHECK_RET_VAL(err);
-            IarmImpl::SignalVideoDeviceInitComplete();
+            IarmImpl::SignalVideoDeviceInitResult(true);
             
             loadDeviceCapabilities(device::DEVICE_CAPABILITY_VIDEO_PORT |
                                     device::DEVICE_CAPABILITY_AUDIO_PORT |
@@ -311,10 +311,10 @@ void Manager::Initialize()
         cout << "Caught exception during Initialization" << e.what() << endl;
         // Signal failure for any components that haven't been signaled yet
         // This unblocks any event dispatchers waiting for init to complete
-        IarmImpl::SignalDisplayInitFailed();
-        IarmImpl::SignalAudioPortInitFailed();
-        IarmImpl::SignalVideoPortInitFailed();
-        IarmImpl::SignalVideoDeviceInitFailed();
+        IarmImpl::SignalDisplayInitResult(false);
+        IarmImpl::SignalAudioPortInitResult(false);
+        IarmImpl::SignalVideoPortInitResult(false);
+        IarmImpl::SignalVideoDeviceInitResult(false);
 		std::lock_guard<std::mutex> lock(gManagerInitMutex);
         IsInitialized--;
         throw e;

@@ -301,15 +301,10 @@ private:
     static bool WaitForVideoDeviceInit();
     static bool WaitForDisplayInit();
     
-    static void SignalVideoPortInitComplete();
-    static void SignalAudioPortInitComplete();
-    static void SignalVideoDeviceInitComplete();
-    static void SignalDisplayInitComplete();
-    
-    static void SignalVideoPortInitFailed();
-    static void SignalAudioPortInitFailed();
-    static void SignalVideoDeviceInitFailed();
-    static void SignalDisplayInitFailed();
+    static void SignalVideoPortInitResult(bool succeeded);
+    static void SignalAudioPortInitResult(bool succeeded);
+    static void SignalVideoDeviceInitResult(bool succeeded);
+    static void SignalDisplayInitResult(bool succeeded);
 
     // Dispatch is private, so all IARMGroup implementations will need to be friends
     friend class IARMGroupHdmiIn;

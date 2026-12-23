@@ -1179,86 +1179,66 @@ bool IarmImpl::WaitForDisplayInit()
     return s_displayInitialized;
 }
 
-// Signal methods - called after each component init completes
-
-void IarmImpl::SignalVideoPortInitComplete()
+void IarmImpl::SignalVideoPortInitResult(bool succeeded)
 {
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_videoPortInitialized = true;
-        INT_INFO("dsVideoPortInit() completed, signaling VideoPort dispatcher");
+        if (succeeded) {
+            s_videoPortInitialized = true;
+            s_videoPortInitFailed = false;
+            INT_INFO("dsVideoPortInit() completed, signaling VideoPort dispatcher");
+        } else if (!s_videoPortInitialized) {
+            s_videoPortInitFailed = true;
+            INT_INFO("dsVideoPortInit() failed, unblocking VideoPort dispatcher");
+        }
     }
     s_videoPortInitComplete.notify_all();
 }
 
-void IarmImpl::SignalAudioPortInitComplete()
+void IarmImpl::SignalAudioPortInitResult(bool succeeded)
 {
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_audioPortInitialized = true;
-        INT_INFO("dsAudioPortInit() completed, signaling AudioPort dispatcher");
+        if (succeeded) {
+            s_audioPortInitialized = true;
+            s_audioPortInitFailed = false;
+            INT_INFO("dsAudioPortInit() completed, signaling AudioPort dispatcher");
+        } else if (!s_audioPortInitialized) {
+            s_audioPortInitFailed = true;
+            INT_INFO("dsAudioPortInit() failed, unblocking AudioPort dispatcher");
+        }
     }
     s_audioPortInitComplete.notify_all();
 }
 
-void IarmImpl::SignalVideoDeviceInitComplete()
+void IarmImpl::SignalVideoDeviceInitResult(bool succeeded)
 {
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_videoDeviceInitialized = true;
-        INT_INFO("dsVideoDeviceInit() completed, signaling VideoDevice dispatcher");
+        if (succeeded) {
+            s_videoDeviceInitialized = true;
+            s_videoDeviceInitFailed = false;
+            INT_INFO("dsVideoDeviceInit() completed, signaling VideoDevice dispatcher");
+        } else if (!s_videoDeviceInitialized) {
+            s_videoDeviceInitFailed = true;
+            INT_INFO("dsVideoDeviceInit() failed, unblocking VideoDevice dispatcher");
+        }
     }
     s_videoDeviceInitComplete.notify_all();
 }
 
-void IarmImpl::SignalDisplayInitComplete()
+void IarmImpl::SignalDisplayInitResult(bool succeeded)
 {
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_displayInitialized = true;
-        INT_INFO("dsDisplayInit() completed, signaling Display dispatcher");
-    }
-    s_displayInitComplete.notify_all();
-}
-
-// Failure signal methods - called when init fails to unblock waiters
-
-void IarmImpl::SignalVideoPortInitFailed()
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_videoPortInitFailed = true;
-        INT_INFO("dsVideoPortInit() failed, unblocking VideoPort dispatcher");
-    }
-    s_videoPortInitComplete.notify_all();
-}
-
-void IarmImpl::SignalAudioPortInitFailed()
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_audioPortInitFailed = true;
-        INT_INFO("dsAudioPortInit() failed, unblocking AudioPort dispatcher");
-    }
-    s_audioPortInitComplete.notify_all();
-}
-
-void IarmImpl::SignalVideoDeviceInitFailed()
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_videoDeviceInitFailed = true;
-        INT_INFO("dsVideoDeviceInit() failed, unblocking VideoDevice dispatcher");
-    }
-    s_videoDeviceInitComplete.notify_all();
-}
-
-void IarmImpl::SignalDisplayInitFailed()
-{
-    {
-        std::lock_guard<std::mutex> lock(s_init_mutex);
-        s_displayInitFailed = true;
-        INT_INFO("dsDisplayInit() failed, unblocking Display dispatcher");
+        if (succeeded) {
+            s_displayInitialized = true;
+            s_displayInitFailed = false;
+            INT_INFO("dsDisplayInit() completed, signaling Display dispatcher");
+        } else if (!s_displayInitialized) {
+            s_displayInitFailed = true;
+            INT_INFO("dsDisplayInit() failed, unblocking Display dispatcher");
+        }
     }
     s_displayInitComplete.notify_all();
 }
