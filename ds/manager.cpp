@@ -47,6 +47,7 @@
 #include <dlfcn.h>
 #include "dsHALConfig.h"
 #include "frontPanelConfig.hpp"
+#include "iarm/IarmImpl.hpp"
 
 /**
  * @file manager.cpp
@@ -276,6 +277,7 @@ void Manager::Initialize()
         printf("Entering %s count %d with thread id %lu\n",__FUNCTION__,IsInitialized,pthread_self());
         if (IsInitialized == 0) {
             needInit = true;
+            IarmImpl::ResetManagerInit();
         }
         IsInitialized++;
 	}
@@ -300,10 +302,12 @@ void Manager::Initialize()
                                     device::DEVICE_CAPABILITY_AUDIO_PORT |
                                     device::DEVICE_CAPABILITY_VIDEO_DEVICE |
                                     device::DEVICE_CAPABILITY_FRONT_PANEL);
+            IarmImpl::SignalManagerInitResult(true);
         }
     }
     catch(const Exception &e) {
         cout << "Caught exception during Initialization" << e.what() << endl;
+        IarmImpl::SignalManagerInitResult(false);
 		std::lock_guard<std::mutex> lock(gManagerInitMutex);
         IsInitialized--;
         throw e;
@@ -315,9 +319,17 @@ void Manager::Initialize()
 void Manager::load()
 {
     INT_INFO("Enter function");
-	loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT | 
-                            device::DEVICE_CAPABILITY_AUDIO_PORT |
-                            device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+    IarmImpl::ResetManagerInit();
+    try {
+        loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT |
+                                device::DEVICE_CAPABILITY_AUDIO_PORT |
+                                device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+        IarmImpl::SignalManagerInitResult(true);
+    }
+    catch (const Exception&) {
+        IarmImpl::SignalManagerInitResult(false);
+        throw;
+    }
     INT_INFO("Exit function");
 }
 
@@ -346,6 +358,7 @@ void Manager::DeInitialize()
         INT_INFO("Entering ... count %d with thread id %lu",IsInitialized,pthread_self());
         if(IsInitialized>0)IsInitialized--;
         if (0 == IsInitialized) {
+            IarmImpl::SignalManagerInitResult(false);
             VideoDeviceConfig::getInstance().release();
             VideoOutputPortConfig::getInstance().release();
             AudioOutputPortConfig::getInstance().release();

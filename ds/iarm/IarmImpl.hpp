@@ -19,6 +19,7 @@
 #pragma once
 
 #include <algorithm>
+#include <condition_variable>
 #include <functional>
 #include <list>
 #include <mutex>
@@ -262,6 +263,12 @@ private:
     template <typename T, typename F>
     static void Dispatch(const std::list<std::pair<T*, std::string>>& listeners, F&& fn);
 
+    // Manager initialization readiness shared by all IARM event dispatchers.
+    static std::mutex s_init_mutex;
+    static std::condition_variable s_managerInitComplete;
+    static bool s_managerInitCompleted;
+    static bool s_managerInitialized;
+
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn);
@@ -269,6 +276,10 @@ private:
     static void Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
+
+    static bool WaitForManagerInit();
+    static void ResetManagerInit();
+    static void SignalManagerInitResult(bool succeeded);
 
     // Dispatch is private, so all IARMGroup implementations will need to be friends
     friend class IARMGroupHdmiIn;
@@ -278,5 +289,6 @@ private:
     friend class IARMGroupComposite;
     friend class IARMGroupDisplay;
     friend class IARMGroupDisplayDevice;
+    friend class Manager;
 };
 } // namespace device
