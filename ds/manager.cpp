@@ -40,6 +40,7 @@
 #include "dsFPD.h"
 #include "dslogger.h"
 #include <mutex>
+#include <condition_variable>
 #include "exception.hpp"
 #include <pthread.h>
 #include <unistd.h>
@@ -66,6 +67,11 @@ namespace device {
 
 int Manager::IsInitialized = 0;   //!< Indicates the application has initialized with devicettings modules.
 static std::mutex gManagerInitMutex;
+// IsInitialized is incremented only after initialization has fully completed, so it doubles
+// as the readiness flag. gManagerInitInProgress lets concurrent callers wait for the
+// in-flight initialization instead of returning before DS is ready.
+static std::condition_variable gManagerInitCv;
+static bool gManagerInitInProgress = false;
 static dsError_t initializeFunctionWithRetry(const char* functionName, std::function<dsError_t()> initFunc);
 
 bool LoadDLSymbols(void* pDLHandle, const dlSymbolLookup* symbols, int numberOfSymbols)
@@ -270,18 +276,36 @@ dsError_t initializeFunctionWithRetry(const char* functionName,
  */
 void Manager::Initialize()
 {
-    bool needInit = false;
-
-    {std::lock_guard<std::mutex> lock(gManagerInitMutex);
+    {
+        std::unique_lock<std::mutex> lock(gManagerInitMutex);
         printf("Entering %s count %d with thread id %lu\n",__FUNCTION__,IsInitialized,pthread_self());
-        if (IsInitialized == 0) {
-            needInit = true;
+
+        // Wait for any in-flight initialization (owned by another thread) to finish.
+        gManagerInitCv.wait(lock, [] { return !gManagerInitInProgress; });
+
+        if (IsInitialized > 0) {
+            IsInitialized++;
+            INT_INFO("Already initialized, count %d, exiting with thread id %lu", IsInitialized, pthread_self());
+            return;
         }
-        IsInitialized++;
-	}
-	
+
+        // Either first caller, or a previous initialization attempt failed; this thread owns init.
+        gManagerInitInProgress = true;
+    }
+
+    auto finishInit = [](bool success) {
+        {
+            std::lock_guard<std::mutex> lock(gManagerInitMutex);
+            if (success) {
+                IsInitialized++;
+            }
+            gManagerInitInProgress = false;
+        }
+        gManagerInitCv.notify_all();
+    };
+
     try {
-        if (needInit) {
+        {
             dsError_t err = dsERR_GENERAL;
 
             err = initializeFunctionWithRetry("dsDisplayInit", dsDisplayInit);
@@ -304,10 +328,16 @@ void Manager::Initialize()
     }
     catch(const Exception &e) {
         cout << "Caught exception during Initialization" << e.what() << endl;
-		std::lock_guard<std::mutex> lock(gManagerInitMutex);
-        IsInitialized--;
-        throw e;
+        finishInit(false);
+        throw;
     }
+    catch(...) {
+        cout << "Caught unknown exception during Initialization" << endl;
+        finishInit(false);
+        throw;
+    }
+
+    finishInit(true);
 
 	INT_INFO("Exiting ... with thread id %lu",pthread_self());
 }
