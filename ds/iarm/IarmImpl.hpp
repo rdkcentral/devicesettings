@@ -82,7 +82,10 @@ class IarmImpl {
                 return dsERR_INVALID_PARAM; // Error: Listener is null
             }
 
-            std::lock_guard<std::mutex> lock(m_mutex);
+            // Lock ordering: m_regMutex -> (IARM internal locks) and m_regMutex -> m_mutex.
+            // m_mutex is never held across IARM calls, because IARM event threads acquire
+            // m_mutex (via Dispatch) while possibly holding IARM internal locks.
+            std::lock_guard<std::mutex> regLock(m_regMutex);
 
             if (!m_registered) {
                 m_registered = IARMGroup::RegisterIarmEvents();
@@ -92,6 +95,8 @@ class IarmImpl {
                     return dsERR_OPERATION_FAILED; // Error: Failed to register IARM group
                 }
             }
+
+            std::lock_guard<std::mutex> lock(m_mutex);
 
             auto it = std::find_if(this->begin(), this->end(), [listener](const std::pair<T, std::string>& pair) {
                 return pair.first == listener;
@@ -119,26 +124,35 @@ class IarmImpl {
                 return dsERR_INVALID_PARAM; // Error: Listener is null
             }
 
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::mutex> regLock(m_regMutex);
 
-            // pair.first is the listener, pair.second is the clientName
-            auto it = std::find_if(this->begin(), this->end(), [listener](const std::pair<T, std::string>& pair) {
-                return pair.first == listener;
-            });
+            bool empty = false;
+            {
+                // Holding m_mutex here also waits for any in-flight Dispatch to finish,
+                // so the listener is not called after UnRegister returns.
+                std::lock_guard<std::mutex> lock(m_mutex);
 
-            if (it == this->end()) {
-                // Listener not found
-                INT_ERROR("%s %p is not registered", typeid(T).name(), listener);
-                return dsERR_RESOURCE_NOT_AVAILABLE; // Error: Listener not found
+                // pair.first is the listener, pair.second is the clientName
+                auto it = std::find_if(this->begin(), this->end(), [listener](const std::pair<T, std::string>& pair) {
+                    return pair.first == listener;
+                });
+
+                if (it == this->end()) {
+                    // Listener not found
+                    INT_ERROR("%s %p is not registered", typeid(T).name(), listener);
+                    return dsERR_RESOURCE_NOT_AVAILABLE; // Error: Listener not found
+                }
+
+                const std::string clientName = it->second;
+
+                this->erase(it);
+
+                INT_INFO("%s %s %p unregistered", clientName.c_str(), typeid(T).name(), listener);
+
+                empty = this->empty();
             }
 
-            const std::string clientName = it->second;
-
-            this->erase(it);
-
-            INT_INFO("%s %s %p unregistered", clientName.c_str(), typeid(T).name(), listener);
-
-            if (this->empty() && m_registered) {
+            if (empty && m_registered) {
                 m_registered = !IARMGroup::UnRegisterIarmEvents();
             }
 
@@ -149,13 +163,16 @@ class IarmImpl {
         // This will clear the list and unregister IARM events if no listeners are left
         dsError_t Release()
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
+            std::lock_guard<std::mutex> regLock(m_regMutex);
 
             if (m_registered) {
                 m_registered = !IARMGroup::UnRegisterIarmEvents();
             }
 
-            this->clear();
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                this->clear();
+            }
             INT_INFO("CallbackList[T=%s] released, status: %d", typeid(T).name(), m_registered);
             return dsERR_NONE; // Success
         }
@@ -166,8 +183,9 @@ class IarmImpl {
         }
 
     private:
+        std::mutex m_regMutex; // Serializes IARM event (un)registration; never taken by Dispatch
         std::mutex m_mutex; // To protect access to the list and callback notifications
-        bool m_registered = false; // To track if IARM events are registered
+        bool m_registered = false; // To track if IARM events are registered, guarded by m_regMutex
     };
 
 public:
