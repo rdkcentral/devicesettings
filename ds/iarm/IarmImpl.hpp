@@ -19,9 +19,13 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <functional>
 #include <list>
 #include <mutex>
+#include <thread>
 
 #include "dsError.h"
 #include "dslogger.h"
@@ -262,6 +266,20 @@ private:
     template <typename T, typename F>
     static void Dispatch(const std::list<std::pair<T*, std::string>>& listeners, F&& fn);
 
+    // Manager initialization readiness shared by all IARM event dispatchers.
+    static std::mutex s_init_mutex;
+    static std::condition_variable s_managerInitComplete;
+    static bool s_managerInitCompleted;
+    static bool s_managerInitialized;
+    static std::deque<std::function<void()>> s_eventQueue; // protected by s_init_mutex
+    static thread_local bool t_isDispatcherThread;
+    static bool s_dispatcherStarted;                       // protected by s_init_mutex
+    static bool s_stopDispatcher;                          // protected by s_init_mutex
+    static std::thread s_dispatcherThread;
+    static void DispatcherLoop();
+    // @brief Stop and join the dispatcher so no listener runs afterwards; it restarts on the next event
+    static void QuiesceDispatcher();
+
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn);
@@ -269,6 +287,15 @@ private:
     static void Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
+
+    // @brief Hand the event to the dispatcher thread, which delivers it in order once Manager
+    // initialization has completed (dropped if it failed). Returns true if queued, so the
+    // caller must return; false only on the dispatcher thread itself, which delivers inline.
+    static bool DeferUntilManagerInit(std::function<void()>&& task);
+    // @brief Wait for an in-progress initialization; true only if it succeeded
+    static bool WaitForManagerInitComplete(std::chrono::seconds timeout);
+    static void ResetManagerInit();
+    static void SignalManagerInitResult(bool succeeded);
 
     // Dispatch is private, so all IARMGroup implementations will need to be friends
     friend class IARMGroupHdmiIn;
@@ -278,5 +305,6 @@ private:
     friend class IARMGroupComposite;
     friend class IARMGroupDisplay;
     friend class IARMGroupDisplayDevice;
+    friend class Manager;
 };
 } // namespace device

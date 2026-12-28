@@ -47,6 +47,7 @@
 #include <dlfcn.h>
 #include "dsHALConfig.h"
 #include "frontPanelConfig.hpp"
+#include "iarm/IarmImpl.hpp"
 
 /**
  * @file manager.cpp
@@ -276,9 +277,20 @@ void Manager::Initialize()
         printf("Entering %s count %d with thread id %lu\n",__FUNCTION__,IsInitialized,pthread_self());
         if (IsInitialized == 0) {
             needInit = true;
+            IarmImpl::ResetManagerInit();
         }
         IsInitialized++;
 	}
+
+    if (!needInit) {
+        // Another caller is (or was) initializing; don't report success before it completes
+        if (!IarmImpl::WaitForManagerInitComplete(std::chrono::seconds(60))) {
+            {std::lock_guard<std::mutex> lock(gManagerInitMutex);
+                if (IsInitialized > 0) IsInitialized--;
+            }
+            throw Exception(dsERR_GENERAL, "Manager initialization did not complete");
+        }
+    }
 	
     try {
         if (needInit) {
@@ -300,10 +312,12 @@ void Manager::Initialize()
                                     device::DEVICE_CAPABILITY_AUDIO_PORT |
                                     device::DEVICE_CAPABILITY_VIDEO_DEVICE |
                                     device::DEVICE_CAPABILITY_FRONT_PANEL);
+            IarmImpl::SignalManagerInitResult(true);
         }
     }
     catch(const Exception &e) {
         cout << "Caught exception during Initialization" << e.what() << endl;
+        IarmImpl::SignalManagerInitResult(false);
 		std::lock_guard<std::mutex> lock(gManagerInitMutex);
         IsInitialized--;
         throw e;
@@ -315,9 +329,17 @@ void Manager::Initialize()
 void Manager::load()
 {
     INT_INFO("Enter function");
-	loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT | 
-                            device::DEVICE_CAPABILITY_AUDIO_PORT |
-                            device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+    IarmImpl::ResetManagerInit();
+    try {
+        loadDeviceCapabilities( device::DEVICE_CAPABILITY_VIDEO_PORT |
+                                device::DEVICE_CAPABILITY_AUDIO_PORT |
+                                device::DEVICE_CAPABILITY_VIDEO_DEVICE);
+        IarmImpl::SignalManagerInitResult(true);
+    }
+    catch (const Exception&) {
+        IarmImpl::SignalManagerInitResult(false);
+        throw;
+    }
     INT_INFO("Exit function");
 }
 
@@ -342,10 +364,23 @@ void Manager::load()
  */
 void Manager::DeInitialize()
 {
+    bool lastUser = false;
+
 	{std::lock_guard<std::mutex> lock(gManagerInitMutex);
         INT_INFO("Entering ... count %d with thread id %lu",IsInitialized,pthread_self());
         if(IsInitialized>0)IsInitialized--;
-        if (0 == IsInitialized) {
+        lastUser = (0 == IsInitialized);
+	}
+
+    if (lastUser) {
+        // Stop event delivery before the configurations are released. Done without
+        // gManagerInitMutex held because a listener may be calling back into Manager.
+        IarmImpl::SignalManagerInitResult(false);
+        IarmImpl::QuiesceDispatcher();
+    }
+
+	{std::lock_guard<std::mutex> lock(gManagerInitMutex);
+        if (lastUser && 0 == IsInitialized) {
             VideoDeviceConfig::getInstance().release();
             VideoOutputPortConfig::getInstance().release();
             AudioOutputPortConfig::getInstance().release();

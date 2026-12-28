@@ -1,7 +1,10 @@
 #include <chrono>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <sstream>
+#include <thread>
 
 #include "IarmImpl.hpp"
 
@@ -95,7 +98,7 @@ private:
         if (eventData) {
             std::string framerate(eventData->data.DisplayFrameRateChange.framerate);
 
-            IarmImpl::Dispatch([&framerate](IVideoDeviceEvents* listener) {
+            IarmImpl::Dispatch([framerate](IVideoDeviceEvents* listener) {
                 listener->OnDisplayFrameratePreChange(framerate);
             });
         } else {
@@ -116,7 +119,7 @@ private:
         if (eventData) {
             std::string framerate(eventData->data.DisplayFrameRateChange.framerate);
 
-            IarmImpl::Dispatch([&framerate](IVideoDeviceEvents* listener) {
+            IarmImpl::Dispatch([framerate](IVideoDeviceEvents* listener) {
                 listener->OnDisplayFrameratePostChange(framerate);
             });
         } else {
@@ -326,7 +329,7 @@ private:
         if (eventData) {
             std::string primaryLanguage(eventData->data.AudioLanguageInfo.audioLanguage);
 
-            IarmImpl::Dispatch([&primaryLanguage](IAudioOutputPortEvents* listener) {
+            IarmImpl::Dispatch([primaryLanguage](IAudioOutputPortEvents* listener) {
                 listener->OnAudioPrimaryLanguageChanged(primaryLanguage);
             });
         } else {
@@ -347,7 +350,7 @@ private:
         if (eventData) {
             std::string secondaryLanguage(eventData->data.AudioLanguageInfo.audioLanguage);
 
-            IarmImpl::Dispatch([&secondaryLanguage](IAudioOutputPortEvents* listener) {
+            IarmImpl::Dispatch([secondaryLanguage](IAudioOutputPortEvents* listener) {
                 listener->OnAudioSecondaryLanguageChanged(secondaryLanguage);
             });
         } else {
@@ -926,8 +929,20 @@ IarmImpl::CallbackList<ICompositeInEvents*, IARMGroupComposite> IarmImpl::s_comp
 IarmImpl::CallbackList<IDisplayEvents*, IARMGroupDisplay> IarmImpl::s_displayListeners;
 IarmImpl::CallbackList<IDisplayDeviceEvents*, IARMGroupDisplayDevice> IarmImpl::s_displayDeviceListeners;
 
+// Manager initialization readiness shared by all IARM event dispatchers.
+std::mutex IarmImpl::s_init_mutex;
+std::condition_variable IarmImpl::s_managerInitComplete;
+bool IarmImpl::s_managerInitCompleted = false;
+bool IarmImpl::s_managerInitialized = false;
+std::deque<std::function<void()>> IarmImpl::s_eventQueue;
+thread_local bool IarmImpl::t_isDispatcherThread = false;
+bool IarmImpl::s_dispatcherStarted = false;
+bool IarmImpl::s_stopDispatcher = false;
+std::thread IarmImpl::s_dispatcherThread;
+
 IarmImpl::~IarmImpl()
 {
+    QuiesceDispatcher();
     s_hdmiInListeners.Release();
     s_videoDeviceListeners.Release();
     s_videoOutputPortListeners.Release();
@@ -971,6 +986,10 @@ dsError_t IarmImpl::UnRegister(IHdmiInEvents* listener)
 // Dispatcher for IHdmiInEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(s_hdmiInListeners.Mutex());
     Dispatch(s_hdmiInListeners, std::move(fn));
 }
@@ -988,6 +1007,10 @@ dsError_t IarmImpl::UnRegister(IVideoDeviceEvents* listener)
 // Dispatcher for IARMGroupVideoDevice
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+    
     std::lock_guard<std::mutex> lock(s_videoDeviceListeners.Mutex());
     Dispatch(s_videoDeviceListeners, std::move(fn));
 }
@@ -1005,6 +1028,10 @@ dsError_t IarmImpl::UnRegister(IVideoOutputPortEvents* listener)
 // Dispatcher for IVideoOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IVideoOutputPortEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+    
     std::lock_guard<std::mutex> lock(s_videoOutputPortListeners.Mutex());
     Dispatch(s_videoOutputPortListeners, std::move(fn));
 }
@@ -1022,6 +1049,10 @@ dsError_t IarmImpl::UnRegister(IAudioOutputPortEvents* listener)
 // Dispatcher for IAudioOutputPortEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IAudioOutputPortEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+    
     std::lock_guard<std::mutex> lock(s_audioOutputPortListeners.Mutex());
     Dispatch(s_audioOutputPortListeners, std::move(fn));
 }
@@ -1039,6 +1070,10 @@ dsError_t IarmImpl::UnRegister(ICompositeInEvents* listener)
 // Dispatcher for IARMGroupComposite
 /* static */ void IarmImpl::Dispatch(std::function<void(ICompositeInEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+
     std::lock_guard<std::mutex> lock(s_compositeListeners.Mutex());
     Dispatch(s_compositeListeners, std::move(fn));
 }
@@ -1056,6 +1091,10 @@ dsError_t IarmImpl::UnRegister(IDisplayEvents* listener)
 // Dispatcher for IARMGroupDisplay
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+    
     std::lock_guard<std::mutex> lock(s_displayListeners.Mutex());
     Dispatch(s_displayListeners, std::move(fn));
 }
@@ -1073,8 +1112,117 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 // Dispatcher for IDisplayDeviceEvents
 /* static */ void IarmImpl::Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn)
 {
+    if (DeferUntilManagerInit([fn]() mutable { Dispatch(std::move(fn)); })) {
+        return;
+    }
+    
     std::lock_guard<std::mutex> lock(s_displayDeviceListeners.Mutex());
     Dispatch(s_displayDeviceListeners, std::move(fn));
+}
+
+// Must never block: IARM invokes event handlers while holding its process-wide bus lock,
+// and Manager initialization needs that lock (IARM_Bus_Call), so blocking here deadlocks.
+// Every event is queued to a single dispatcher thread, which holds it until Manager
+// initialization has completed and then delivers events in arrival order.
+bool IarmImpl::DeferUntilManagerInit(std::function<void()>&& task)
+{
+    if (t_isDispatcherThread) {
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        if (s_managerInitCompleted && !s_managerInitialized) {
+            INT_INFO("Manager initialization failed, dropping IARM event");
+            return true;
+        }
+        s_eventQueue.push_back(std::move(task));
+        if (!s_dispatcherStarted) {
+            s_dispatcherStarted = true;
+            s_dispatcherThread = std::thread(&IarmImpl::DispatcherLoop);
+        }
+    }
+    s_managerInitComplete.notify_all();
+    return true;
+}
+
+void IarmImpl::DispatcherLoop()
+{
+    t_isDispatcherThread = true;
+    for (;;) {
+        std::function<void()> task;
+        {
+            std::unique_lock<std::mutex> lock(s_init_mutex);
+            s_managerInitComplete.wait(lock, []() {
+                return s_stopDispatcher || (s_managerInitCompleted && !s_eventQueue.empty());
+            });
+            if (s_stopDispatcher) {
+                return;
+            }
+            task = std::move(s_eventQueue.front());
+            s_eventQueue.pop_front();
+        }
+        try {
+            task();
+        } catch (...) {
+            INT_ERROR("Exception while dispatching IARM event");
+        }
+    }
+}
+
+void IarmImpl::QuiesceDispatcher()
+{
+    if (t_isDispatcherThread) {
+        INT_ERROR("Cannot quiesce the IARM dispatcher from its own thread");
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_stopDispatcher = true;
+    }
+    s_managerInitComplete.notify_all();
+    if (s_dispatcherThread.joinable()) {
+        s_dispatcherThread.join();
+    }
+
+    // Leave it restartable for a later Manager::Initialize()
+    std::lock_guard<std::mutex> lock(s_init_mutex);
+    s_stopDispatcher = false;
+    s_dispatcherStarted = false;
+    s_eventQueue.clear();
+}
+
+bool IarmImpl::WaitForManagerInitComplete(std::chrono::seconds timeout)
+{
+    std::unique_lock<std::mutex> lock(s_init_mutex);
+    if (!s_managerInitComplete.wait_for(lock, timeout, []() { return s_managerInitCompleted; })) {
+        INT_ERROR("Timed out waiting for Manager initialization to complete");
+        return false;
+    }
+    return s_managerInitialized;
+}
+
+void IarmImpl::ResetManagerInit()
+{
+    std::lock_guard<std::mutex> lock(s_init_mutex);
+    s_managerInitCompleted = false;
+    s_managerInitialized = false;
+}
+
+void IarmImpl::SignalManagerInitResult(bool succeeded)
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_managerInitCompleted = true;
+        s_managerInitialized = succeeded;
+        if (!succeeded) {
+            // Don't let a retry deliver events that belong to the failed attempt
+            s_eventQueue.clear();
+        }
+        INT_INFO("Manager initialization %s, signaling IARM dispatchers", succeeded ? "completed" : "failed");
+    }
+    s_managerInitComplete.notify_all();
 }
 
 } // namespace device
