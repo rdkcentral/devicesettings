@@ -271,7 +271,9 @@ private:
     static bool s_managerInitCompleted;
     static bool s_managerInitialized;
     static std::deque<std::function<void()>> s_deferredEvents;
-    static thread_local bool t_replayingDeferred;
+    static thread_local bool t_replayingDeferred; // true only on the replay worker
+    static bool s_replayActive;                   // protected by s_init_mutex
+    static void ReplayDeferredEvents();
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);

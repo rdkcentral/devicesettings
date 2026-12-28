@@ -282,7 +282,7 @@ void Manager::Initialize()
         IsInitialized++;
 	}
 
-    if (!needInit && !IarmImpl::t_replayingDeferred) {
+    if (!needInit) {
         // Another caller is (or was) initializing; don't report success before it completes
         if (!IarmImpl::WaitForManagerInitComplete(std::chrono::seconds(60))) {
             {std::lock_guard<std::mutex> lock(gManagerInitMutex);
