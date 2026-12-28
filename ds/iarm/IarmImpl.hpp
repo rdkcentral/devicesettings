@@ -25,6 +25,7 @@
 #include <functional>
 #include <list>
 #include <mutex>
+#include <thread>
 
 #include "dsError.h"
 #include "dslogger.h"
@@ -273,7 +274,16 @@ private:
     static std::deque<std::function<void()>> s_eventQueue; // protected by s_init_mutex
     static thread_local bool t_isDispatcherThread;
     static bool s_dispatcherStarted;                       // protected by s_init_mutex
+    static bool s_stopDispatcher;                          // protected by s_init_mutex
+    static std::thread s_dispatcherThread;
     static void DispatcherLoop();
+    static void StopDispatcher();
+
+    // Stops and joins the dispatcher thread during static destruction
+    struct DispatcherJoiner {
+        ~DispatcherJoiner() { IarmImpl::StopDispatcher(); }
+    };
+    static DispatcherJoiner s_dispatcherJoiner;
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);

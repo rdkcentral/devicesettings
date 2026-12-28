@@ -937,6 +937,10 @@ bool IarmImpl::s_managerInitialized = false;
 std::deque<std::function<void()>> IarmImpl::s_eventQueue;
 thread_local bool IarmImpl::t_isDispatcherThread = false;
 bool IarmImpl::s_dispatcherStarted = false;
+bool IarmImpl::s_stopDispatcher = false;
+std::thread IarmImpl::s_dispatcherThread;
+// Defined after the state above so it is destroyed first, stopping and joining the thread
+IarmImpl::DispatcherJoiner IarmImpl::s_dispatcherJoiner;
 
 IarmImpl::~IarmImpl()
 {
@@ -1129,10 +1133,14 @@ bool IarmImpl::DeferUntilManagerInit(std::function<void()>&& task)
 
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
+        if (s_managerInitCompleted && !s_managerInitialized) {
+            INT_INFO("Manager initialization failed, dropping IARM event");
+            return true;
+        }
         s_eventQueue.push_back(std::move(task));
         if (!s_dispatcherStarted) {
             s_dispatcherStarted = true;
-            std::thread(&IarmImpl::DispatcherLoop).detach();
+            s_dispatcherThread = std::thread(&IarmImpl::DispatcherLoop);
         }
     }
     s_managerInitComplete.notify_all();
@@ -1146,11 +1154,11 @@ void IarmImpl::DispatcherLoop()
         std::function<void()> task;
         {
             std::unique_lock<std::mutex> lock(s_init_mutex);
-            s_managerInitComplete.wait(lock, []() { return s_managerInitCompleted && !s_eventQueue.empty(); });
-            if (!s_managerInitialized) {
-                INT_INFO("Manager initialization failed, dropping %zu IARM events", s_eventQueue.size());
-                s_eventQueue.clear();
-                continue;
+            s_managerInitComplete.wait(lock, []() {
+                return s_stopDispatcher || (s_managerInitCompleted && !s_eventQueue.empty());
+            });
+            if (s_stopDispatcher) {
+                return;
             }
             task = std::move(s_eventQueue.front());
             s_eventQueue.pop_front();
@@ -1160,6 +1168,18 @@ void IarmImpl::DispatcherLoop()
         } catch (...) {
             INT_ERROR("Exception while dispatching IARM event");
         }
+    }
+}
+
+void IarmImpl::StopDispatcher()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_stopDispatcher = true;
+    }
+    s_managerInitComplete.notify_all();
+    if (s_dispatcherThread.joinable() && !t_isDispatcherThread) {
+        s_dispatcherThread.join();
     }
 }
 
@@ -1186,6 +1206,10 @@ void IarmImpl::SignalManagerInitResult(bool succeeded)
         std::lock_guard<std::mutex> lock(s_init_mutex);
         s_managerInitCompleted = true;
         s_managerInitialized = succeeded;
+        if (!succeeded) {
+            // Don't let a retry deliver events that belong to the failed attempt
+            s_eventQueue.clear();
+        }
         INT_INFO("Manager initialization %s, signaling IARM dispatchers", succeeded ? "completed" : "failed");
     }
     s_managerInitComplete.notify_all();
