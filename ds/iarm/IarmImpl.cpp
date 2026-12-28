@@ -934,9 +934,9 @@ std::mutex IarmImpl::s_init_mutex;
 std::condition_variable IarmImpl::s_managerInitComplete;
 bool IarmImpl::s_managerInitCompleted = false;
 bool IarmImpl::s_managerInitialized = false;
-std::deque<std::function<void()>> IarmImpl::s_deferredEvents;
-thread_local bool IarmImpl::t_replayingDeferred = false;
-bool IarmImpl::s_replayActive = false;
+std::deque<std::function<void()>> IarmImpl::s_eventQueue;
+thread_local bool IarmImpl::t_isDispatcherThread = false;
+bool IarmImpl::s_dispatcherStarted = false;
 
 IarmImpl::~IarmImpl()
 {
@@ -1119,31 +1119,48 @@ dsError_t IarmImpl::UnRegister(IDisplayDeviceEvents* listener)
 
 // Must never block: IARM invokes event handlers while holding its process-wide bus lock,
 // and Manager initialization needs that lock (IARM_Bus_Call), so blocking here deadlocks.
-// Events arriving before initialization completes are queued and replayed in order.
+// Every event is queued to a single dispatcher thread, which holds it until Manager
+// initialization has completed and then delivers events in arrival order.
 bool IarmImpl::DeferUntilManagerInit(std::function<void()>&& task)
 {
-    if (t_replayingDeferred) {
+    if (t_isDispatcherThread) {
         return false;
     }
 
-    std::lock_guard<std::mutex> lock(s_init_mutex);
-    if (!s_managerInitCompleted) {
-        INT_INFO("Manager initialization pending, deferring IARM event (%zu queued)", s_deferredEvents.size() + 1);
-        s_deferredEvents.push_back(std::move(task));
-        return true;
+    {
+        std::lock_guard<std::mutex> lock(s_init_mutex);
+        s_eventQueue.push_back(std::move(task));
+        if (!s_dispatcherStarted) {
+            s_dispatcherStarted = true;
+            std::thread(&IarmImpl::DispatcherLoop).detach();
+        }
     }
+    s_managerInitComplete.notify_all();
+    return true;
+}
 
-    if (!s_managerInitialized) {
-        INT_INFO("Manager initialization failed, skipping IARM event");
-        return true;
+void IarmImpl::DispatcherLoop()
+{
+    t_isDispatcherThread = true;
+    for (;;) {
+        std::function<void()> task;
+        {
+            std::unique_lock<std::mutex> lock(s_init_mutex);
+            s_managerInitComplete.wait(lock, []() { return s_managerInitCompleted && !s_eventQueue.empty(); });
+            if (!s_managerInitialized) {
+                INT_INFO("Manager initialization failed, dropping %zu IARM events", s_eventQueue.size());
+                s_eventQueue.clear();
+                continue;
+            }
+            task = std::move(s_eventQueue.front());
+            s_eventQueue.pop_front();
+        }
+        try {
+            task();
+        } catch (...) {
+            INT_ERROR("Exception while dispatching IARM event");
+        }
     }
-
-    // Initialized, but earlier events are still being replayed: queue behind them to keep order
-    if (s_replayActive) {
-        s_deferredEvents.push_back(std::move(task));
-        return true;
-    }
-    return false;
 }
 
 bool IarmImpl::WaitForManagerInitComplete(std::chrono::seconds timeout)
@@ -1169,41 +1186,9 @@ void IarmImpl::SignalManagerInitResult(bool succeeded)
         std::lock_guard<std::mutex> lock(s_init_mutex);
         s_managerInitCompleted = true;
         s_managerInitialized = succeeded;
-
-        if (!succeeded) {
-            s_deferredEvents.clear();
-        } else if (!s_deferredEvents.empty() && !s_replayActive) {
-            // Readiness is published first; a dedicated worker replays the queue so that
-            // listeners can never delay Manager::Initialize() or its concurrent callers.
-            s_replayActive = true;
-            std::thread(&IarmImpl::ReplayDeferredEvents).detach();
-        }
         INT_INFO("Manager initialization %s, signaling IARM dispatchers", succeeded ? "completed" : "failed");
     }
     s_managerInitComplete.notify_all();
-}
-
-void IarmImpl::ReplayDeferredEvents()
-{
-    t_replayingDeferred = true;
-    for (;;) {
-        std::function<void()> task;
-        {
-            std::lock_guard<std::mutex> lock(s_init_mutex);
-            if (s_deferredEvents.empty() || !s_managerInitialized) {
-                // Leftover events (re-initialization in progress) wait for the next signal
-                s_replayActive = false;
-                return;
-            }
-            task = std::move(s_deferredEvents.front());
-            s_deferredEvents.pop_front();
-        }
-        try {
-            task();
-        } catch (...) {
-            INT_ERROR("Exception while replaying deferred IARM event");
-        }
-    }
 }
 
 } // namespace device

@@ -270,10 +270,10 @@ private:
     static std::condition_variable s_managerInitComplete;
     static bool s_managerInitCompleted;
     static bool s_managerInitialized;
-    static std::deque<std::function<void()>> s_deferredEvents;
-    static thread_local bool t_replayingDeferred; // true only on the replay worker
-    static bool s_replayActive;                   // protected by s_init_mutex
-    static void ReplayDeferredEvents();
+    static std::deque<std::function<void()>> s_eventQueue; // protected by s_init_mutex
+    static thread_local bool t_isDispatcherThread;
+    static bool s_dispatcherStarted;                       // protected by s_init_mutex
+    static void DispatcherLoop();
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
@@ -283,8 +283,9 @@ private:
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
 
-    // @brief Queue the task if Manager is still initializing (returns true, caller must not dispatch);
-    // returns true also when initialization failed (event dropped), false when safe to dispatch now
+    // @brief Hand the event to the dispatcher thread, which delivers it in order once Manager
+    // initialization has completed (dropped if it failed). Returns true if queued, so the
+    // caller must return; false only on the dispatcher thread itself, which delivers inline.
     static bool DeferUntilManagerInit(std::function<void()>&& task);
     // @brief Wait for an in-progress initialization; true only if it succeeded
     static bool WaitForManagerInitComplete(std::chrono::seconds timeout);
