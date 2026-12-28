@@ -281,6 +281,16 @@ void Manager::Initialize()
         }
         IsInitialized++;
 	}
+
+    if (!needInit && !IarmImpl::t_replayingDeferred) {
+        // Another caller is (or was) initializing; don't report success before it completes
+        if (!IarmImpl::WaitForManagerInitComplete(std::chrono::seconds(60))) {
+            {std::lock_guard<std::mutex> lock(gManagerInitMutex);
+                if (IsInitialized > 0) IsInitialized--;
+            }
+            throw Exception(dsERR_GENERAL, "Manager initialization did not complete");
+        }
+    }
 	
     try {
         if (needInit) {

@@ -19,7 +19,9 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <list>
 #include <mutex>
@@ -268,6 +270,8 @@ private:
     static std::condition_variable s_managerInitComplete;
     static bool s_managerInitCompleted;
     static bool s_managerInitialized;
+    static std::deque<std::function<void()>> s_deferredEvents;
+    static thread_local bool t_replayingDeferred;
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
@@ -277,7 +281,11 @@ private:
     static void Dispatch(std::function<void(IDisplayEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IDisplayDeviceEvents* listener)>&& fn);
 
-    static bool WaitForManagerInit();
+    // @brief Queue the task if Manager is still initializing (returns true, caller must not dispatch);
+    // returns true also when initialization failed (event dropped), false when safe to dispatch now
+    static bool DeferUntilManagerInit(std::function<void()>&& task);
+    // @brief Wait for an in-progress initialization; true only if it succeeded
+    static bool WaitForManagerInitComplete(std::chrono::seconds timeout);
     static void ResetManagerInit();
     static void SignalManagerInitResult(bool succeeded);
 
