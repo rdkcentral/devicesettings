@@ -364,11 +364,23 @@ void Manager::load()
  */
 void Manager::DeInitialize()
 {
+    bool lastUser = false;
+
 	{std::lock_guard<std::mutex> lock(gManagerInitMutex);
         INT_INFO("Entering ... count %d with thread id %lu",IsInitialized,pthread_self());
         if(IsInitialized>0)IsInitialized--;
-        if (0 == IsInitialized) {
-            IarmImpl::SignalManagerInitResult(false);
+        lastUser = (0 == IsInitialized);
+	}
+
+    if (lastUser) {
+        // Stop event delivery before the configurations are released. Done without
+        // gManagerInitMutex held because a listener may be calling back into Manager.
+        IarmImpl::SignalManagerInitResult(false);
+        IarmImpl::QuiesceDispatcher();
+    }
+
+	{std::lock_guard<std::mutex> lock(gManagerInitMutex);
+        if (lastUser && 0 == IsInitialized) {
             VideoDeviceConfig::getInstance().release();
             VideoOutputPortConfig::getInstance().release();
             AudioOutputPortConfig::getInstance().release();

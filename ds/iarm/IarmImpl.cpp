@@ -939,11 +939,10 @@ thread_local bool IarmImpl::t_isDispatcherThread = false;
 bool IarmImpl::s_dispatcherStarted = false;
 bool IarmImpl::s_stopDispatcher = false;
 std::thread IarmImpl::s_dispatcherThread;
-// Defined after the state above so it is destroyed first, stopping and joining the thread
-IarmImpl::DispatcherJoiner IarmImpl::s_dispatcherJoiner;
 
 IarmImpl::~IarmImpl()
 {
+    QuiesceDispatcher();
     s_hdmiInListeners.Release();
     s_videoDeviceListeners.Release();
     s_videoOutputPortListeners.Release();
@@ -1171,16 +1170,27 @@ void IarmImpl::DispatcherLoop()
     }
 }
 
-void IarmImpl::StopDispatcher()
+void IarmImpl::QuiesceDispatcher()
 {
+    if (t_isDispatcherThread) {
+        INT_ERROR("Cannot quiesce the IARM dispatcher from its own thread");
+        return;
+    }
+
     {
         std::lock_guard<std::mutex> lock(s_init_mutex);
         s_stopDispatcher = true;
     }
     s_managerInitComplete.notify_all();
-    if (s_dispatcherThread.joinable() && !t_isDispatcherThread) {
+    if (s_dispatcherThread.joinable()) {
         s_dispatcherThread.join();
     }
+
+    // Leave it restartable for a later Manager::Initialize()
+    std::lock_guard<std::mutex> lock(s_init_mutex);
+    s_stopDispatcher = false;
+    s_dispatcherStarted = false;
+    s_eventQueue.clear();
 }
 
 bool IarmImpl::WaitForManagerInitComplete(std::chrono::seconds timeout)

@@ -277,13 +277,8 @@ private:
     static bool s_stopDispatcher;                          // protected by s_init_mutex
     static std::thread s_dispatcherThread;
     static void DispatcherLoop();
-    static void StopDispatcher();
-
-    // Stops and joins the dispatcher thread during static destruction
-    struct DispatcherJoiner {
-        ~DispatcherJoiner() { IarmImpl::StopDispatcher(); }
-    };
-    static DispatcherJoiner s_dispatcherJoiner;
+    // @brief Stop and join the dispatcher so no listener runs afterwards; it restarts on the next event
+    static void QuiesceDispatcher();
 
     static void Dispatch(std::function<void(IHdmiInEvents* listener)>&& fn);
     static void Dispatch(std::function<void(IVideoDeviceEvents* listener)>&& fn);
